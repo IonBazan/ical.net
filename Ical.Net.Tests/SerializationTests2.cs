@@ -4,6 +4,7 @@
 //
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -19,8 +20,8 @@ public class SerializationTests2
     [Test]
     public void CalendarWritesToStream()
     {
-        var stream = new MemoryStream();
-        var writer = new CalendarWriter(stream);
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new CalendarWriter(buffer);
 
         writer.WriteName("LOCATION");
         writer.WriteValue("The Exceptionally Long Named Meeting Room Whose Name Wraps Over Several Lines When Exported From Leading Calendar and Office Software Application Microsoft Office 2007");
@@ -38,12 +39,7 @@ public class SerializationTests2
         writer.WriteValue("🎈👍😄🎈👍😄🎈👍😄🎈👍😄🎈👍😄🎈👍😄🎈👍😄🎈👍😄🎈👍😄");
         writer.EndLine();
 
-        writer.Flush();
-
-        stream.Position = 0;
-
-        var reader = new StreamReader(stream);
-        var result = reader.ReadToEnd();
+        var result = Encoding.UTF8.GetString(buffer.WrittenSpan.ToArray());
 
         var expected = """
             LOCATION:The Exceptionally Long Named Meeting Room Whose Name Wraps Over Se
@@ -73,15 +69,13 @@ public class SerializationTests2
             {
                 var value = new string('漢', leading) + new string('a', ascii) + new string('字', 40) + new string('b', 80);
 
-                var stream = new MemoryStream();
-                var writer = new CalendarWriter(stream);
+                var buffer = new ArrayBufferWriter<byte>();
+                var writer = new CalendarWriter(buffer);
                 writer.WriteName("SUMMARY");
                 writer.WriteValue(value);
                 writer.EndLine();
 
-                writer.Flush();
-
-                var result = Encoding.UTF8.GetString(stream.ToArray());
+                var result = Encoding.UTF8.GetString(buffer.WrittenSpan.ToArray());
                 var lines = result.Split(new[] { "\r\n" }, StringSplitOptions.None);
 
                 Assert.That(lines.Select(l => Encoding.UTF8.GetByteCount(l)), Has.All.LessThanOrEqualTo(75));

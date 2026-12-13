@@ -3,8 +3,10 @@
 // Licensed under the MIT license.
 //
 
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Pipelines;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -15,19 +17,17 @@ namespace Ical.Net.Serialization;
 
 public partial class CalendarSerializer
 {
+    private const int FlushThreshold = 16 * 1024;
+
     public static string Serialize<T>(
         T component,
         CalendarSerializerOptions? options = null) where T : CalendarComponent
     {
-        using var memory = new MemoryStream();
-        Serialize(memory, component, options);
+        var buffer = new ArrayBufferWriter<byte>();
 
-        var buffer = memory.GetBuffer();
+        Serialize(new CalendarWriter(buffer), component, options ?? new(), null, buffer);
 
-        // Max string length is int.MaxValue
-        var length = (int) memory.Length;
-
-        return Encoding.UTF8.GetString(buffer, 0, length);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     public static void Serialize(
@@ -35,17 +35,20 @@ public partial class CalendarSerializer
         CalendarComponent component,
         CalendarSerializerOptions? options = null)
     {
-        var writer = new CalendarWriter(utf8Destination);
+        var buffer = new ArrayBufferWriter<byte>();
 
-        options ??= new();
+        Serialize(new CalendarWriter(buffer), component, options ?? new(), utf8Destination, buffer);
 
-        Serialize(writer, component, options);
+        utf8Destination.Write(buffer.WrittenSpan);
+        utf8Destination.Flush();
     }
 
     private static void Serialize(
         CalendarWriter writer,
         CalendarComponent component,
-        CalendarSerializerOptions options)
+        CalendarSerializerOptions options,
+        Stream? destination,
+        ArrayBufferWriter<byte> buffer)
     {
         BeginComponent(writer, component, options);
 
@@ -54,13 +57,17 @@ public partial class CalendarSerializer
         {
             if (child is CalendarComponent childComponent)
             {
-                Serialize(writer, childComponent, options);
+                Serialize(writer, childComponent, options, destination, buffer);
             }
         }
 
         EndComponent(writer, component);
 
-        writer.Flush();
+        if (destination is not null && buffer.WrittenCount >= FlushThreshold)
+        {
+            destination.Write(buffer.WrittenSpan);
+            buffer.ResetWrittenCount();
+        }
     }
 
     public static async Task SerializeAsync(
@@ -69,22 +76,36 @@ public partial class CalendarSerializer
         CalendarSerializerOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        var pipeWriter = PipeWriter.Create(utf8Destination, new StreamPipeWriterOptions(leaveOpen: true));
+
+        var writer = new CalendarWriter(pipeWriter);
+        await SerializeAsync(writer, pipeWriter, component, options ?? new(), cancellationToken).ConfigureAwait(false);
+
+        // Completing writes the remaining data and flushes the stream
+        await pipeWriter.CompleteAsync().ConfigureAwait(false);
+    }
+
+    public static async Task SerializeAsync(
+        PipeWriter utf8Destination,
+        CalendarComponent component,
+        CalendarSerializerOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
         var writer = new CalendarWriter(utf8Destination);
+        await SerializeAsync(writer, utf8Destination, component, options ?? new(), cancellationToken).ConfigureAwait(false);
 
-        options ??= new();
-
-        await SerializeAsync(writer, component, options, cancellationToken).ConfigureAwait(false);
-
-        // Force flush to ensure all data is written to the stream
-        await writer.FlushAsync(cancellationToken, force: true).ConfigureAwait(false);
+        await utf8Destination.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task SerializeAsync(
         CalendarWriter writer,
+        PipeWriter pipeWriter,
         CalendarComponent component,
         CalendarSerializerOptions options,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         BeginComponent(writer, component, options);
 
         // Write children
@@ -92,14 +113,16 @@ public partial class CalendarSerializer
         {
             if (child is CalendarComponent childComponent)
             {
-                await SerializeAsync(writer, childComponent, options, cancellationToken).ConfigureAwait(false);
+                await SerializeAsync(writer, pipeWriter, childComponent, options, cancellationToken).ConfigureAwait(false);
             }
         }
 
         EndComponent(writer, component);
 
-        // Flush when the buffer reaches the threshold
-        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+        if (!pipeWriter.CanGetUnflushedBytes || pipeWriter.UnflushedBytes >= FlushThreshold)
+        {
+            await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static void BeginComponent(

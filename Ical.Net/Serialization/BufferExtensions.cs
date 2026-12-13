@@ -7,10 +7,7 @@ using System;
 using System.Buffers;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace Ical.Net.Serialization;
 
@@ -69,36 +66,6 @@ internal static class BufferExtensions
         {
             ArrayPool<byte>.Shared.Return(rentedBytes);
             ArrayPool<char>.Shared.Return(rentedChars);
-        }
-    }
-
-    public static Task WriteAsync(
-        this Stream stream,
-        ReadOnlyMemory<byte> buffer,
-        CancellationToken cancellationToken = default)
-    {
-        if (MemoryMarshal.TryGetArray(buffer, out ArraySegment<byte> array))
-        {
-            return stream.WriteAsync(array.Array!, array.Offset, array.Count, cancellationToken);
-        }
-
-        byte[] sharedBuffer = ArrayPool<byte>.Shared.Rent(buffer.Length);
-
-        buffer.Span.CopyTo(sharedBuffer);
-        return FinishWriteAsync(
-            stream.WriteAsync(sharedBuffer, 0, buffer.Length, cancellationToken),
-            sharedBuffer);
-    }
-
-    private static async Task FinishWriteAsync(Task writeTask, byte[] localBuffer)
-    {
-        try
-        {
-            await writeTask.ConfigureAwait(false);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(localBuffer);
         }
     }
 

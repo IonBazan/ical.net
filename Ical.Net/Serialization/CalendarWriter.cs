@@ -7,17 +7,13 @@ using System;
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
-using System.IO;
 using System.Runtime.Serialization;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace Ical.Net.Serialization;
 
 public sealed class CalendarWriter
 {
-    private const int FlushThreshold = 16 * 1024;
     private const int LineByteLimit = 75;
     private const int LineByteLimitFolded = LineByteLimit - 1;
     private const byte NameValueSeparator = (byte) ':';
@@ -35,14 +31,11 @@ public sealed class CalendarWriter
 
     private static readonly Encoding _encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-    private readonly Stream _output;
+    private readonly IBufferWriter<byte> _bufferWriter;
 
-    private readonly ArrayBufferWriter<byte> _bufferWriter;
-
-    internal CalendarWriter(Stream output)
+    internal CalendarWriter(IBufferWriter<byte> output)
     {
-        _output = output;
-        _bufferWriter = new ArrayBufferWriter<byte>();
+        _bufferWriter = output;
     }
 
     /// <summary>
@@ -399,36 +392,6 @@ public sealed class CalendarWriter
         _bufferWriter.Write(CarriageReturn);
         _bufferWriter.Write(LineFeed);
     }
-
-    internal void Flush()
-    {
-        if (_bufferWriter.WrittenCount > 0)
-        {
-            _output.Write(_bufferWriter.WrittenSpan);
-            _bufferWriter.ResetWrittenCount();
-        }
-
-        _output.Flush();
-    }
-
-    internal async Task FlushAsync(CancellationToken cancellationToken, bool force = false)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (!force && _bufferWriter.WrittenCount < FlushThreshold)
-        {
-            return;
-        }
-
-        if (_bufferWriter.WrittenCount > 0)
-        {
-            await _output.WriteAsync(_bufferWriter.WrittenMemory, cancellationToken).ConfigureAwait(false);
-            _bufferWriter.ResetWrittenCount();
-        }
-
-        await _output.FlushAsync(cancellationToken).ConfigureAwait(false);
-    }
-
 
     #region Text Escape
 

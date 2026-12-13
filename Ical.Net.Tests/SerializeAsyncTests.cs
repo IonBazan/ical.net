@@ -4,6 +4,7 @@
 //
 
 using System.IO;
+using System.IO.Pipelines;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +50,21 @@ internal class SerializeAsyncTests
         await CalendarSerializer.SerializeAsync(outputStream, cal);
 
         Assert.That(outputStream.FlushCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task SerializeRoundTrip_PipeWriter()
+    {
+        var ics = IcsFiles.Event4;
+        var options = new CalendarSerializerOptions { OrderComponentProperties = false };
+        var cal = CalendarSerializer.Deserialize<Calendar>(ics, options);
+
+        using var outputStream = new MemoryStream();
+        var pipeWriter = PipeWriter.Create(outputStream);
+
+        await CalendarSerializer.SerializeAsync(pipeWriter, cal, options);
+
+        Assert.That(Encoding.UTF8.GetString(outputStream.ToArray()), Is.EqualTo(ics));
     }
 
     private sealed class TrackingMemoryStream : MemoryStream
