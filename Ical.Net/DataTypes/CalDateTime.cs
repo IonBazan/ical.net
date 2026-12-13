@@ -419,10 +419,6 @@ public sealed class CalDateTime : IFormattable, IEquatable<CalDateTime>
 
     #region Parsing
 
-    private static readonly InstantPattern instantPattern = InstantPattern.CreateWithInvariantCulture("uuuuMMddTHHmmss'Z'");
-    private static readonly LocalDateTimePattern localDateTimePattern = LocalDateTimePattern.CreateWithInvariantCulture("uuuuMMddTHHmmss");
-    private static readonly LocalDatePattern localDatePattern = LocalDatePattern.CreateWithInvariantCulture("uuuuMMdd");
-
     /// <summary>
     /// Converts the text value to a <see cref="CalDateTime"/> if possible.
     /// The text should be in the basic ISO 8601 format.
@@ -459,51 +455,108 @@ public sealed class CalDateTime : IFormattable, IEquatable<CalDateTime>
 #endif
         out CalDateTime? result)
     {
-        if (basicIsoString is not null)
+        if (basicIsoString is null)
         {
-            var instantResult = instantPattern.Parse(basicIsoString);
-            if (instantResult.Success)
-            {
-                var utcValue = instantResult.Value.InUtc();
-                if (utcValue.Year < 1)
-                {
-                    result = null;
-                    return false;
-                }
-
-                result = FromZonedDateTime(utcValue);
-                return true;
-            }
-
-            var localDateTimeResult = localDateTimePattern.Parse(basicIsoString);
-            if (localDateTimeResult.Success)
-            {
-                if (localDateTimeResult.Value.Year < 1)
-                {
-                    result = null;
-                    return false;
-                }
-
-                result = new CalDateTime(localDateTimeResult.Value, tzId);
-                return true;
-            }
-
-            var localDateResult = localDatePattern.Parse(basicIsoString);
-            if (localDateResult.Success)
-            {
-                if (localDateResult.Value.Year < 1)
-                {
-                    result = null;
-                    return false;
-                }
-
-                result = new CalDateTime(localDateResult.Value);
-                return true;
-            }
+            result = null;
+            return false;
         }
 
+        return TryParse(basicIsoString.AsSpan(), tzId, out result);
+    }
+
+    // Accepts exactly what the NodaTime patterns uuuuMMdd, uuuuMMddTHHmmss and
+    // uuuuMMddTHHmmss'Z' accepted before, including their quirks noted below.
+    internal static bool TryParse(ReadOnlySpan<char> text, string? tzId,
+#if NET
+        [NotNullWhen(true)]
+#endif
+        out CalDateTime? result)
+    {
         result = null;
-        return false;
+
+        // NodaTime treats NUL as the end of the text
+        var nulIndex = text.IndexOf('\0');
+        if (nulIndex >= 0)
+        {
+            text = text.Slice(0, nulIndex);
+        }
+
+        // NodaTime reads -0000 as year 0, which 24:00 on Dec 31 turns into year 1
+        var negativeYear = text.Length > 0 && text[0] == '-';
+        if (negativeYear)
+        {
+            text = text.Slice(1);
+        }
+
+        if (text.Length is not (8 or 15 or 16)
+            || !TryParseDigits(text, 0, 4, out var year)
+            || !TryParseDigits(text, 4, 2, out var month)
+            || !TryParseDigits(text, 6, 2, out var day)
+            || (negativeYear && year != 0)
+            || month is < 1 or > 12
+            || day < 1
+            || day > CalendarSystem.Iso.GetDaysInMonth(year, month))
+        {
+            return false;
+        }
+
+        var date = new LocalDate(year, month, day);
+
+        if (text.Length == 8)
+        {
+            if (year < 1)
+            {
+                return false;
+            }
+
+            result = new CalDateTime(date);
+            return true;
+        }
+
+        var isUtc = text.Length == 16;
+
+        if (text[8] != 'T'
+            || (isUtc && text[15] != 'Z')
+            || !TryParseDigits(text, 9, 2, out var hour)
+            || !TryParseDigits(text, 11, 2, out var minute)
+            || !TryParseDigits(text, 13, 2, out var second)
+            || minute > 59
+            || second > 59)
+        {
+            return false;
+        }
+
+        // NodaTime accepts 24:00:00 as midnight at the start of the next day
+        if (hour == 24 && minute == 0 && second == 0 && date < new LocalDate(9999, 12, 31))
+        {
+            hour = 0;
+            date = date.PlusDays(1);
+        }
+
+        if (hour > 23 || date.Year < 1)
+        {
+            return false;
+        }
+
+        result = new CalDateTime(date, new LocalTime(hour, minute, second), isUtc ? UtcTzId : tzId);
+        return true;
+    }
+
+    private static bool TryParseDigits(ReadOnlySpan<char> text, int start, int count, out int value)
+    {
+        value = 0;
+        for (var i = start; i < start + count; i++)
+        {
+            var digit = text[i] - '0';
+            if (digit is < 0 or > 9)
+            {
+                return false;
+            }
+
+            value = value * 10 + digit;
+        }
+
+        return true;
     }
 
     public static CalDateTime Parse(string? basicIsoString, string? tzId)

@@ -117,6 +117,46 @@ public class CalDateTimeTests
         yield return new TestCaseData(new CalDateTime(9999, 12, 31, 23, 59, 59, CalDateTime.UtcTzId)).Returns("99991231T235959Z");
     }
 
+    [Test, TestCaseSource(nameof(TryParseTestCases))]
+    public CalDateTime? TryParseReadsBasicIso(string? value, string? tzId)
+        => CalDateTime.TryParse(value, tzId, out var result) ? result : null;
+
+    public static IEnumerable TryParseTestCases()
+    {
+        yield return new TestCaseData("20250102", null).Returns(new CalDateTime(2025, 1, 2));
+        yield return new TestCaseData("20250102", "Europe/Vienna").Returns(new CalDateTime(2025, 1, 2));
+        yield return new TestCaseData("20250102T030405", null).Returns(new CalDateTime(2025, 1, 2, 3, 4, 5));
+        yield return new TestCaseData("20250102T030405", "Europe/Vienna").Returns(new CalDateTime(2025, 1, 2, 3, 4, 5, "Europe/Vienna"));
+        yield return new TestCaseData("20250102T030405Z", null).Returns(new CalDateTime(2025, 1, 2, 3, 4, 5, CalDateTime.UtcTzId));
+        yield return new TestCaseData("20250102T030405Z", "Europe/Vienna").Returns(new CalDateTime(2025, 1, 2, 3, 4, 5, CalDateTime.UtcTzId));
+        yield return new TestCaseData("00010101", null).Returns(new CalDateTime(1, 1, 1));
+        yield return new TestCaseData("99991231T235959Z", null).Returns(new CalDateTime(9999, 12, 31, 23, 59, 59, CalDateTime.UtcTzId));
+        yield return new TestCaseData("20240229", null).Returns(new CalDateTime(2024, 2, 29));
+
+        // Quirks of the NodaTime patterns used before, kept for compatibility
+        yield return new TestCaseData("20241231T240000", null).Returns(new CalDateTime(2025, 1, 1, 0, 0, 0));
+        yield return new TestCaseData("20240228T240000Z", null).Returns(new CalDateTime(2024, 2, 29, 0, 0, 0, CalDateTime.UtcTzId));
+        yield return new TestCaseData("00001231T240000", null).Returns(new CalDateTime(1, 1, 1, 0, 0, 0));
+        yield return new TestCaseData("-00001231T240000Z", null).Returns(new CalDateTime(1, 1, 1, 0, 0, 0, CalDateTime.UtcTzId));
+        yield return new TestCaseData("20250102\0", null).Returns(new CalDateTime(2025, 1, 2));
+        yield return new TestCaseData("20250102T030405\0Z", null).Returns(new CalDateTime(2025, 1, 2, 3, 4, 5));
+
+        string?[] invalid =
+        [
+            null, "", "2025010", "202501021", "20250102T", "20250102T0304", "20250102T030405ZZ", "20250102T030405+0100",
+            "00000101", "00001231T235959", "-00010101", "-00011231T240000", "+20250102", "-20250102",
+            "20230229", "20251301", "20250001", "20250100", "20250132",
+            "20250102T240001", "20250102T241000", "20250102T250000", "20250102T236000", "20250102T235960", "99991231T240000",
+            "20250102t030405", "20250102T030405z", "20250102 030405", "20250102X030405", " 20250102", "20250102 ",
+            "2025-01-02", "2025-01-02T03:04:05", "20250102T030405.5", "２０２５０１０２", "2025\00102",
+        ];
+
+        foreach (var value in invalid)
+        {
+            yield return new TestCaseData(value, null).Returns(null);
+        }
+    }
+
     [Test, TestCaseSource(nameof(EqualityTestCases))]
     public bool EqualityTests(Func<CalDateTime, bool> operation)
     {

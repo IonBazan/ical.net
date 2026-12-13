@@ -603,9 +603,15 @@ public sealed class CalendarReader
             return false;
         }
 
-        var strValue = _encoding.GetString(valueBytes);
+        // Valid values are ASCII and at most 17 characters, so widening the
+        // first 18 bytes to chars gives the same result as decoding the value
+        Span<char> chars = stackalloc char[Math.Min(valueBytes.Length, 18)];
+        for (var i = 0; i < chars.Length; i++)
+        {
+            chars[i] = (char) valueBytes[i];
+        }
 
-        if (!CalDateTime.TryParse(strValue, tzId, out dateTime))
+        if (!CalDateTime.TryParse(chars, tzId, out dateTime))
         {
             return false;
         }
