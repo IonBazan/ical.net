@@ -528,4 +528,64 @@ public class SerializationTests2
 
         Assert.That(abc.Properties.Get<string>("SUMMARY"), Is.EqualTo("This is a custom component"));
     }
+
+    [Test]
+    public void DeserializeKeepsOnlyInputProperties()
+    {
+        var calendar = CalendarSerializer.Deserialize<Calendar>("""
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            SUMMARY:Event
+            END:VEVENT
+            BEGIN:VTODO
+            SUMMARY:Todo
+            END:VTODO
+            BEGIN:VJOURNAL
+            SUMMARY:Journal
+            END:VJOURNAL
+            BEGIN:VFREEBUSY
+            SUMMARY:FreeBusy
+            END:VFREEBUSY
+            END:VCALENDAR
+            """);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(calendar.Properties, Is.Empty);
+            Assert.That(calendar.Events.Single().Properties.Select(p => p.Name), Is.EqualTo(new[] { "SUMMARY" }));
+            Assert.That(calendar.Todos.Single().Properties.Select(p => p.Name), Is.EqualTo(new[] { "SUMMARY" }));
+            Assert.That(calendar.Journals.Single().Properties.Select(p => p.Name), Is.EqualTo(new[] { "SUMMARY" }));
+            Assert.That(calendar.FreeBusy.Single().Properties.Select(p => p.Name), Is.EqualTo(new[] { "SUMMARY" }));
+        }
+    }
+
+    [Test]
+    public void DeserializedEventHasNoUidOrDtStamp()
+    {
+        var calendarEvent = CalendarSerializer.Deserialize<CalendarEvent>("""
+            BEGIN:VEVENT
+            DTSTART:20250301T000000
+            END:VEVENT
+            """);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(calendarEvent.Uid, Is.Null);
+            Assert.That(calendarEvent.DtStamp, Is.Null);
+            Assert.That(calendarEvent.Properties.Select(p => p.Name), Is.EqualTo(new[] { "DTSTART" }));
+        }
+    }
+
+    [Test]
+    public void ConstructorsAddDefaultProperties()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(new Calendar().Properties.Select(p => p.Name), Is.SupersetOf(new[] { "PRODID", "VERSION" }));
+            Assert.That(new CalendarEvent().Properties.Select(p => p.Name), Is.SupersetOf(new[] { "UID", "DTSTAMP", "SEQUENCE" }));
+            Assert.That(new Todo().Properties.Select(p => p.Name), Is.SupersetOf(new[] { "UID", "DTSTAMP", "SEQUENCE" }));
+            Assert.That(new Journal().Properties.Select(p => p.Name), Is.SupersetOf(new[] { "UID", "DTSTAMP", "SEQUENCE" }));
+            Assert.That(new FreeBusy().Properties.Select(p => p.Name), Is.SupersetOf(new[] { "UID", "DTSTAMP" }));
+        }
+    }
 }
