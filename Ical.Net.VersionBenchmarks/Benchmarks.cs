@@ -5,8 +5,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Running;
@@ -117,6 +119,7 @@ public static class Api
     public static void SetRule(CalendarEvent e, string rule) => e.RecurrenceRules.Add(new RecurrencePattern(rule));
     public static Calendar Load(string ics) => Calendar.Load(ics)!;
     public static string Serialize(Calendar cal) => new CalendarSerializer().SerializeToString(cal)!;
+    public static void Serialize(Calendar cal, Stream stream) => new CalendarSerializer().Serialize(cal, stream);
 #else
     static readonly DateTimeZone Zone = DateTimeZoneProviders.Tzdb[Fixture.Tz];
 
@@ -137,6 +140,7 @@ public static class Api
     public static void SetRule(CalendarEvent e, string rule) => e.RecurrenceRule = RecurrenceRule.Parse(rule);
     public static Calendar Load(string ics) => CalendarSerializer.Deserialize<Calendar>(ics);
     public static string Serialize(Calendar cal) => CalendarSerializer.Serialize(cal);
+    public static void Serialize(Calendar cal, Stream stream) => CalendarSerializer.Serialize(stream, cal);
 #endif
 }
 
@@ -170,11 +174,17 @@ public class Flows
 
     [Benchmark(Description = "Serialize (obsolete instance API)")]
     public string SerializeLegacy() => new CalendarSerializer().SerializeToString(_cal)!;
+
+    [Benchmark(Description = "SerializeAsync to stream")]
+    public Task SerializeToStreamAsync() => CalendarSerializer.SerializeAsync(Stream.Null, _cal);
 #pragma warning restore CS0618
 #endif
 
     [Benchmark(Description = "Serialize 200-event calendar")]
     public string Serialize() => Api.Serialize(_cal);
+
+    [Benchmark(Description = "Serialize to stream")]
+    public void SerializeToStream() => Api.Serialize(_cal, Stream.Null);
 
     [Benchmark(Description = "Build 50 events + serialize")]
     public string BuildAndSerialize()
