@@ -6,6 +6,7 @@
 using System.Collections;
 using System.Linq;
 using System.Text;
+using Ical.Net.Serialization;
 using Ical.Net.Utility;
 using NUnit.Framework;
 
@@ -72,5 +73,20 @@ public class TextUtilTests
         yield return new TestCaseData(multiByteString210Octets)
             .Returns(multiByteString210OctetsReturns)
             .SetName("String with multi-byte characters exceeding 75 octets is folded correctly");
+    }
+
+    [Test]
+    public void ChunkSplitsString()
+        => Assert.That(TextUtil.Chunk("abcdefg", 3), Is.EqualTo(new[] { "abc", "def", "g" }));
+
+    [Test]
+    public void NormalizeUnwrapsAndRemovesEmptyLines()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(TextUtil.Normalize("A:1\n\nB:2\n 3", SerializationContext.Default).ReadToEnd(), Is.EqualTo("A:1\r\nB:23"));
+            Assert.That(TextUtil.RemoveEmptyLines("a\r\n\r\nb"), Is.EqualTo("a\r\nb"));
+            Assert.That("Hello".Contains("ELL", System.StringComparison.OrdinalIgnoreCase), Is.True);
+        }
     }
 }
