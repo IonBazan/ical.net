@@ -228,8 +228,8 @@ public static class Program
         {
             var f = new Flows();
             f.Setup();
-            Console.WriteLine($"events={f.Load().Events.Count}; serialized len={f.Serialize().Length}; build len={f.BuildAndSerialize().Length}");
-            Console.WriteLine($"month={f.MonthView()} year={f.YearView()} daily5y={f.DailyFiveYears()} loadMonth={f.LoadAndMonthView()}");
+            Console.WriteLine($"events={f.Load().Events.Count} month={f.MonthView()} year={f.YearView()} daily5y={f.DailyFiveYears()} loadMonth={f.LoadAndMonthView()}");
+            Console.WriteLine($"serialized={f.Serialize().Length} built={f.BuildAndSerialize().Length}");
             return;
         }
         BenchmarkSwitcher.FromAssembly(typeof(Flows).Assembly).Run(args);
